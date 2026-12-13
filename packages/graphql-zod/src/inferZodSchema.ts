@@ -12,10 +12,15 @@ type InferZodSchemaOptions<TVariables> = {
   overrides?: OverrideShape<TVariables>;
 };
 
+/** Own keys only. `in` also matches Object.prototype, so a type named constructor looks mapped. */
+function hasOwnKey(map: object, key: string): boolean {
+  return Object.hasOwn(map, key);
+}
+
 function buildZodType(info: ResolvedTypeInfo, scalarMap: Record<string, ZodTypeAny>): ZodTypeAny {
   let zodType: ZodTypeAny;
 
-  if (info.typeName in scalarMap) {
+  if (hasOwnKey(scalarMap, info.typeName)) {
     zodType = scalarMap[info.typeName];
 
     if (

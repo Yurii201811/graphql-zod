@@ -127,10 +127,20 @@ function makeDoc(sdl: string): Types.DocumentFile {
 type SyncPluginOutput = string | { content: string; prepend?: string[]; append?: string[] };
 
 function runPlugin(sdl: string, config: Record<string, unknown> = {}): string {
-  const result = plugin(schema, [makeDoc(sdl)], config) as SyncPluginOutput;
+  return render(plugin(schema, [makeDoc(sdl)], config) as SyncPluginOutput);
+}
+
+function runPluginOn(
+  schemaSdl: string,
+  query: string,
+  config: Record<string, unknown> = {},
+): string {
+  return render(plugin(buildSchema(schemaSdl), [makeDoc(query)], config) as SyncPluginOutput);
+}
+
+function render(result: SyncPluginOutput): string {
   if (typeof result === 'string') return result;
-  const parts = [...(result.prepend ?? []), result.content, ...(result.append ?? [])];
-  return parts.join('\n');
+  return [...(result.prepend ?? []), result.content, ...(result.append ?? [])].join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -915,6 +925,76 @@ describe('plugin — input type variables', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     runPlugin('mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }');
     expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('CreateUserInput'));
+    warnSpy.mockRestore();
+  });
+});
+
+describe('plugin — type names that exist on Object.prototype', () => {
+  it('writes z.any() for a scalar named constructor, and the file runs', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPluginOn(
+      'type Query { f(v: constructor): Int } scalar constructor',
+      'query A($v: constructor!) { f(v: $v) }',
+    );
+    expect(output).not.toContain('[native code]');
+    expect(output).toContain('v: z.any()');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown type "constructor"'));
+    expect(evaluate(output).AQueryVariablesSchema.parse({ v: 1 })).toEqual({ v: 1 });
+    warnSpy.mockRestore();
+  });
+
+  it('writes z.any().nullish() for a nullable scalar named toString', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPluginOn(
+      'type Query { f(v: toString): Int } scalar toString',
+      'query A($v: toString) { f(v: $v) }',
+    );
+    expect(output).not.toContain('[native code]');
+    expect(output).toContain('v: z.any().nullish()');
+    expect(evaluate(output).AQueryVariablesSchema.parse({ v: null })).toEqual({ v: null });
+    warnSpy.mockRestore();
+  });
+
+  it('keeps an input object named toString, including a field whose type is constructor', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPluginOn(
+      `
+        scalar constructor
+        input toString { name: String!, tag: constructor! }
+        type Query { f(v: toString!): Int }
+      `,
+      'query A($v: toString!) { f(v: $v) }',
+    );
+    expect(output).not.toContain('[native code]');
+    expect(output).toContain('const toStringObjectSchema = z.object(');
+    expect(output).toContain('name: z.string().min(1');
+    expect(output).toContain('tag: z.any()');
+    expect(evaluate(output).AQueryVariablesSchema.parse({ v: { name: 'Ada', tag: 1 } })).toEqual({
+      v: { name: 'Ada', tag: 1 },
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('writes z.any() for a result field whose type is named constructor', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPluginOn('scalar constructor type Query { f: constructor }', 'query A { f }');
+    expect(output).not.toContain('[native code]');
+    expect(output).toContain('f: z.any()');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown type "constructor"'));
+    expect(evaluate(output).AQueryResultSchema.parse({ f: 7 })).toEqual({ f: 7 });
+    warnSpy.mockRestore();
+  });
+
+  it('still emits a scalar override whose name is a prototype property', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPluginOn(
+      'type Query { f(v: constructor): Int } scalar constructor',
+      'query A($v: constructor!) { f(v: $v) }',
+      { scalars: { constructor: 'z.number()' } },
+    );
+    expect(output).toContain('v: z.number()');
+    expect(output).not.toContain('v: z.any()');
+    expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('Unknown type "constructor"'));
     warnSpy.mockRestore();
   });
 });

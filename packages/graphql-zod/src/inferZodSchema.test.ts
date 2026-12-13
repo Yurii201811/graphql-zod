@@ -385,6 +385,30 @@ describe('inferZodSchema — unknown types', () => {
       expect.stringContaining('Unknown type "CreateUserInput"'),
     );
   });
+
+  it('does not treat a prototype name as a mapped scalar', () => {
+    const schema = inferZodSchema(doc('query Q($v: constructor!) { x }'));
+    expect(schema.parse({ v: 1 })).toEqual({ v: 1 });
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Unknown type "constructor"'),
+    );
+  });
+
+  it('builds a nullable prototype-named type instead of throwing', () => {
+    const schema = inferZodSchema(doc('query Q($v: toString) { x }'));
+    expect(schema.parse({ v: null })).toEqual({ v: null });
+    expect(schema.parse({})).toEqual({});
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Unknown type "toString"'));
+  });
+
+  it('still uses a scalar override whose name is a prototype property', () => {
+    const schema = inferZodSchema(doc('query Q($v: constructor!) { x }'), {
+      scalars: { constructor: z.number() },
+    });
+    expect(schema.parse({ v: 4 })).toEqual({ v: 4 });
+    expect(() => schema.parse({ v: 'no' })).toThrow();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -61,6 +61,11 @@ function getGqlNamedType(type: GraphQLOutputType): GraphQLNamedType {
   return t as GraphQLNamedType;
 }
 
+/** Own keys only. `in` also matches Object.prototype, so a type named constructor looks mapped. */
+function hasOwnKey(map: object, key: string): boolean {
+  return Object.hasOwn(map, key);
+}
+
 type PluginConfig = {
   scalars?: Record<string, string>;
   /**
@@ -252,7 +257,7 @@ class InputSchemas {
   private buildFieldCode({ name, namedType, levels, nullable }: InputField): string {
     if (isGqlInputObjectType(namedType)) return inputNames(namedType).schemaName;
 
-    if (namedType.name in this.scalarCodeMap) {
+    if (hasOwnKey(this.scalarCodeMap, namedType.name)) {
       const code = this.scalarCodeMap[namedType.name];
       // Unlike a variable's, an input field's items are only checked when the list is required.
       const isRequiredString =
@@ -280,7 +285,7 @@ function buildVariableCode(
 ): string {
   let code: string;
 
-  if (info.typeName in scalarCodeMap) {
+  if (hasOwnKey(scalarCodeMap, info.typeName)) {
     code = scalarCodeMap[info.typeName];
 
     if (
@@ -470,7 +475,7 @@ function buildFieldCode(
       `[graphql-zod] Union type "${namedType.name}" is not yet supported — falling back to z.any()`,
     );
     code = 'z.any()';
-  } else if (namedType.name in scalarCodeMap) {
+  } else if (hasOwnKey(scalarCodeMap, namedType.name)) {
     code = scalarCodeMap[namedType.name];
   } else {
     console.warn(`[graphql-zod] Unknown type "${namedType.name}" — falling back to z.any()`);
